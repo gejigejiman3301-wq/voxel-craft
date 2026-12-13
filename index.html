@@ -9,7 +9,7 @@ canvas{display:block}
 #bar{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);display:flex;gap:2px;background:#0008;padding:3px;border:3px solid #333;pointer-events:none}
 #bar canvas{width:44px;height:44px;border:3px solid #666;background:#0004;image-rendering:pixelated;box-sizing:border-box}
 #bar canvas.on{border-color:#fff}
-#uw{position:fixed;inset:0;background:#1a4fd088;pointer-events:none;display:none}
+#uw{position:fixed;inset:0;background:#2a6fe04d;pointer-events:none;display:none}
 #ov{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;background:#000a;color:#fff;text-align:center;cursor:pointer;line-height:1.9}
 #title{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;font-family:'Courier New',monospace;user-select:none}
 #logo{position:relative;margin-top:6vh;text-align:center}
@@ -78,30 +78,36 @@ body.t #hud,body.t #cross,body.t #bar,body.t #uw,body.t #hp{display:none!importa
 // =====================================================================
 const WORLD_SEED=20240611;           // シード固定(同じ値なら毎回同じワールド)
 const SEA=63;                        // 海面の高さ Y
-const CH=144;                        // ワールドの高さ(CELL_Yの倍数)
+const CH=176;                        // ワールドの高さ(CELL_Yの倍数)
 const BEDROCK_Y=0;                   // 岩盤の層(Y=0 は全面岩盤)
 const CELL_XZ=4, CELL_Y=8;           // 密度ノイズのサンプリング間隔(1.8系と同じ 4x8x4 を補間)
 const BIOME_SMOOTH=2;                // 基準高さを平滑化する半径(ノード数。2 → 周囲±8ブロック)
-const CLIMATE={scale:380,rScale:260};// 気候ノイズの波長(ブロック)
-const BT={hills:[.56,.64],desertT:[.55,.60],desertH:[.52,.47],forest:[.52,.58]}; // バイオーム境界のしきい値
+const CLIMATE={scale:380,rScale:260,sScale:300,oScale:800,iScale:110};   // oScale=海と陸の大きさ / iScale=島の大きさ// 気候ノイズの波長(ブロック)
+const BT={hills:[.56,.64],desertT:[.55,.60],desertH:[.52,.47],forest:[.52,.58],spire:[.56,.64],ocean:[.46,.40],island:[.58,.66]}; // バイオーム境界のしきい値
 const BIOMES=[                       // baseHeight(基準Y) と heightVariation(高さの振れ幅)
  {name:'平原',base:69,var:5},        // 0 Plains
  {name:'森',base:70,var:8},          // 1 Forest
  {name:'砂漠',base:68,var:5},        // 2 Desert
- {name:'険しい丘',base:82,var:26}];  // 3 Extreme Hills
+ {name:'険しい丘',base:82,var:26},
+ {name:'奇山(スパイア)',base:84,var:22},
+ {name:'海',base:44,var:5},          // 5 Ocean(海底の基準高さ。海面SEAより下)
+ {name:'島',base:68,var:6}];         // 6 Island(海の中に点在する陸地) // 4 = 奇妙な尖った山(丘の一部に出現)  // 3 Extreme Hills
 const TER={mxz:80,my1:220,my2:160,my3:110,gain:2.2,  // 大きな起伏(ほぼ水平方向に伸びた3Dノイズ)
            oxz:20,oy:11,overhang:7};                 // 小さな張り出し(Extreme Hills のみ有効)
-const HILLS={slopeStone:2,stoneY:95,gravel:.78};               // 丘:急斜面(隣との高低差)・標高がこれ以上なら石が露出
+const HILLS={slopeStone:2,stoneY:95,gravel:.78};
+const SPIRE={xz:55,y:130,pow:3,amp:34,overhang:12,snowY:104,stoneY:92,dirtSlope:2,stoneSlope:4}; // 奇山:尾根ノイズの高さ・張り出し・雪線・土/石の露出
+const STREAM={enabled:false,scale:70,width:.012};   // 山肌の静止した水の筋。段差の上に平たい水が浮いて不自然に見えたためOFF(true で復活)
+const WATER={tick:.25,maxCells:2500,push:5,fall:10,scroll:[.012,-.03]}; // 水: 更新間隔(秒)・1回の更新数・流れの押す力・落下水の力・テクスチャの流れる速さ                    // 山肌を流れる細い水の筋               // 丘:急斜面(隣との高低差)・標高がこれ以上なら石が露出
 const RIVER={scale:220,floor:59,width:.008,fade:.03,hillsReduce:.85}; // 川:川底Y・芯の幅・岸のなだらかさ
 const CAVE={range:7,chance:.3,minY:10,maxY:55,lenMin:40,lenMax:64,step:1.4,rMin:1.0,rMax:1.9,roof:3}; // 細いワーム洞窟
-const TREES={plains:.004,forest:.035,birchRatio:.22,maxY:100};   // 木の密度(1列あたりの確率)
+const TREES={plains:.004,forest:.035,island:.012,birchRatio:.22,maxY:100};   // 木の密度(1列あたりの確率)
 const TINT={                         // バイオーム色(乗算)。順番: 平原, 森, 砂漠, 丘
- grass:[[1,1,1],[.80,.95,.78],[1.35,1.05,.70],[.88,1,.96]],
- leaf:[[1,1,1],[.78,.95,.70],[1.30,1,.65],[.85,1,.92]],
+ grass:[[1,1,1],[.80,.95,.78],[1.35,1.05,.70],[.88,1,.96],[.74,.92,.80],[1,1,1],[.98,1.12,.82]],
+ leaf:[[1,1,1],[.78,.95,.70],[1.30,1,.65],[.85,1,.92],[.74,.92,.80],[1,1,1],[.95,1.1,.8]],
  birch:[1.30,1.22,.98],              // シラカバの葉の追加乗算
  desertDull:.45};                    // 砂漠の縁をくすませる強さ
 // =====================================================================
-const N=18,T=16;let R=6,shadowOn=false,everLocked=false,invOpen=false,cfgOpen=false,fovBase=75,sens=1,handOn=true,mobsOn=true,zombieOn=true,shS=80,shM=2048,vol=.7,musicOn=true,actx=null,master=null,creative=true,invUI=false;
+const N=19,T=16;let R=6,shadowOn=false,everLocked=false,invOpen=false,cfgOpen=false,fovBase=75,sens=1,handOn=true,mobsOn=true,zombieOn=true,shS=80,shM=2048,vol=.7,musicOn=true,actx=null,master=null,creative=true,invUI=false;
 const hash=(x,y,z)=>{let h=Math.imul(x|0,374761393)^Math.imul(y|0,668265263)^Math.imul(z|0,1274126177);h=Math.imul(h^(h>>>13),1274126177);h^=h>>>16;return(h>>>0)/4294967296};
 const sm=t=>t*t*(3-2*t);
 function vn(x,z,s){s+=WORLD_SEED*131;const xi=Math.floor(x),zi=Math.floor(z),fx=sm(x-xi),fz=sm(z-zi),a=hash(xi,s,zi),b=hash(xi+1,s,zi),c=hash(xi,s,zi+1),d=hash(xi+1,s,zi+1);return a+(b-a)*fx+(c-a)*fz+(a-b-c+d)*fx*fz}
@@ -122,7 +128,8 @@ tile(11,(x,y,r,r2)=>mul([131,127,122],(.8+r*.35)*(r2>.8?1.12:r2<.2?.82:1)));    
 tile(12,(x,y,r)=>mul([218,206,150],(.94+r*.06)*((y<2||y>12)?.93:1)*((y==4||y==11)?.9:1))); // 砂岩(側面)
 tile(13,(x,y,r)=>mul([222,208,152],.95+r*.06));                                      // 砂岩(上下面)
 tile(14,(x,y,r,r2)=>mul([218,218,208],(.9+r*.1)*((r2>.86&&(y%5==2||y%7==4))?.35:1))); // シラカバの原木(側面)
-tile(15,(x,y,r,r2)=>mul([85,85,85],.45+r*.7*(r2>.5?1:.6)));                         // 岩盤
+tile(15,(x,y,r,r2)=>mul([85,85,85],.45+r*.7*(r2>.5?1:.6)));
+tile(18,(x,y,r,r2)=>mul([240,244,250],.95+r*.06*(r2>.8?-1:1)));                          // 雪                         // 岩盤
 tile(2,(x,y,r,r2)=>mul([134,96,67],(.75+r*.4)*(r2>.9?.7:1)));
 tile(3,(x,y,r,r2)=>mul([125,125,125],(.8+r*.3)*(r2>.92?.75:1)));
 tile(4,(x,y,r)=>mul([219,207,142],.93+r*.12));
@@ -134,13 +141,15 @@ tile(9,(x,y,r)=>{const o=(Math.floor(y/5)%2)*2,mortar=y%5==0||(x+o)%5==0,cid=Mat
 tile(10,(x,y,r)=>mul([40,90,200],.9+r*.15));
 cx.putImageData(img,0,0);
 const tex=new THREE.CanvasTexture(cv);tex.magFilter=tex.minFilter=THREE.NearestFilter;tex.generateMipmaps=false;
-const B={1:[0,2,1],2:[2,2,2],3:[3,3,3],4:[4,4,4],5:[6,6,5],6:[7,7,7],7:[8,8,8],8:[9,9,9],9:[10,10,10],10:[11,11,11],11:[13,13,12],12:[6,6,14],13:[7,7,7],14:[15,15,15]};
-// 追加ブロック: 10=砂利 11=砂岩 12=シラカバの原木 13=シラカバの葉 14=岩盤
+const wcv=document.createElement('canvas');wcv.width=wcv.height=16;{const q=wcv.getContext('2d'),im=q.createImageData(16,16);for(let y=0;y<16;y++)for(let x=0;x<16;x++){const v=.82+.22*hash(x,y,901)+.12*Math.sin((x*2+y)*Math.PI/8),i=(y*16+x)*4;im.data[i]=40*v;im.data[i+1]=90*v;im.data[i+2]=200*v;im.data[i+3]=255}q.putImageData(im,0,0)}
+const waterTex=new THREE.CanvasTexture(wcv);waterTex.wrapS=waterTex.wrapT=THREE.RepeatWrapping;waterTex.magFilter=waterTex.minFilter=THREE.NearestFilter;waterTex.generateMipmaps=false;
+const B={1:[0,2,1],2:[2,2,2],3:[3,3,3],4:[4,4,4],5:[6,6,5],6:[7,7,7],7:[8,8,8],8:[9,9,9],9:[10,10,10],10:[11,11,11],11:[13,13,12],12:[6,6,14],13:[7,7,7],14:[15,15,15],15:[18,18,18]};
+// 追加ブロック: 10=砂利 11=砂岩 12=シラカバの原木 13=シラカバの葉 14=岩盤 15=雪
 // ---- three setup ----
 const renderer=new THREE.WebGLRenderer({antialias:false});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);document.body.appendChild(renderer.domElement);
 const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.05,1200);cam.rotation.order='YXZ';
 scene.fog=new THREE.Fog(0x87ceeb,30,R*16-10);
-const matO=new THREE.MeshBasicMaterial({map:tex,vertexColors:true,alphaTest:.5}),matW=new THREE.MeshBasicMaterial({map:tex,vertexColors:true,transparent:true,opacity:.7,depthWrite:false,side:THREE.DoubleSide});
+const matO=new THREE.MeshBasicMaterial({map:tex,vertexColors:true,alphaTest:.5}),matW=new THREE.MeshBasicMaterial({map:waterTex,vertexColors:true,transparent:true,opacity:.7,depthWrite:false,side:THREE.DoubleSide});
 addEventListener('resize',()=>{renderer.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()});
 // sky objects
 const sky=new THREE.Group();scene.add(sky);
@@ -155,7 +164,7 @@ const cc=document.createElement('canvas');cc.width=cc.height=64;const cc2=cc.get
 for(let y=0;y<64;y++)for(let x=0;x<64;x++){const fx=sm(x%8/8),fy=sm(y%8/8),x0=x>>3,y0=y>>3,x1=(x0+1)%8,y1=(y0+1)%8,a=gv[y0*8+x0],b=gv[y0*8+x1],c=gv[y1*8+x0],d=gv[y1*8+x1],v=a+(b-a)*fx+(c-a)*fy+(a-b-c+d)*fx*fy;if(v>.55){cc2.fillStyle='#fff';cc2.fillRect(x,y,1,1)}}
 const ct=new THREE.CanvasTexture(cc);ct.wrapS=ct.wrapT=THREE.RepeatWrapping;ct.repeat.set(4,4);ct.magFilter=ct.minFilter=THREE.NearestFilter;
 const cloudM=new THREE.MeshBasicMaterial({map:ct,transparent:true,opacity:.85,side:THREE.DoubleSide,depthWrite:false,fog:false});
-const clouds=new THREE.Mesh(new THREE.PlaneGeometry(3000,3000),cloudM);clouds.rotation.x=-Math.PI/2;clouds.position.y=150;scene.add(clouds);
+const clouds=new THREE.Mesh(new THREE.PlaneGeometry(3000,3000),cloudM);clouds.rotation.x=-Math.PI/2;clouds.position.y=190;scene.add(clouds);
 // ---- world ----
 const chunks=new Map(),ck=(x,z)=>(x+32768)*65536+z+32768;
 // ===== 地形生成 =====
@@ -164,34 +173,41 @@ const LEAF=b=>b==6||b==13;
 function vn3(x,y,z,s){s+=WORLD_SEED*131;const xi=Math.floor(x),yi=Math.floor(y),zi=Math.floor(z),fx=sm(x-xi),fy=sm(y-yi),fz=sm(z-zi),
  h=(a,b,c)=>hash(xi+a,(yi+b)*977+s,zi+c),l=(a,b,t)=>a+(b-a)*t;
  return l(l(l(h(0,0,0),h(1,0,0),fx),l(h(0,0,1),h(1,0,1),fx),fz),l(l(h(0,1,0),h(1,1,0),fx),l(h(0,1,1),h(1,1,1),fx),fz),fy)}
-function climate(x,z){return{t:fbm(x/CLIMATE.scale,z/CLIMATE.scale,100),h:fbm(x/CLIMATE.scale,z/CLIMATE.scale,200),r:fbm(x/CLIMATE.rScale,z/CLIMATE.rScale,300)}}
-function biomeW(c){const hl=ss(BT.hills[0],BT.hills[1],c.r),ds=(1-hl)*ss(BT.desertT[0],BT.desertT[1],c.t)*ss(BT.desertH[0],BT.desertH[1],c.h),fo=Math.max(0,1-hl-ds)*ss(BT.forest[0],BT.forest[1],c.h);return[Math.max(0,1-hl-ds-fo),fo,ds,hl]}
-function biomeIdx(w){let k=0;for(let i=1;i<4;i++)if(w[i]>w[k])k=i;return k}
+function climate(x,z){return{t:fbm(x/CLIMATE.scale,z/CLIMATE.scale,100),h:fbm(x/CLIMATE.scale,z/CLIMATE.scale,200),r:fbm(x/CLIMATE.rScale,z/CLIMATE.rScale,300),s:fbm(x/CLIMATE.sScale,z/CLIMATE.sScale,500),o:fbm(x/CLIMATE.oScale,z/CLIMATE.oScale,700),i:fbm(x/CLIMATE.iScale,z/CLIMATE.iScale,800)}}
+function biomeW(c){const h0=ss(BT.hills[0],BT.hills[1],c.r),sp=h0*ss(BT.spire[0],BT.spire[1],c.s),hl=h0-sp,ds=(1-h0)*ss(BT.desertT[0],BT.desertT[1],c.t)*ss(BT.desertH[0],BT.desertH[1],c.h),fo=Math.max(0,1-h0-ds)*ss(BT.forest[0],BT.forest[1],c.h),
+ oc=ss(BT.ocean[0],BT.ocean[1],c.o),land=1-oc,isl=oc*ss(BT.island[0],BT.island[1],c.i);   // 海の度合い oc の中で、島ノイズが高い所だけ島になる
+ return[Math.max(0,1-h0-ds-fo)*land,fo*land,ds*land,hl*land,sp*land,oc-isl,isl]}
+function biomeIdx(w){let k=0;for(let i=1;i<7;i++)if(w[i]>w[k])k=i;return k}
 function biomeName(x,z){return BIOMES[biomeIdx(biomeW(climate(x,z)))].name}
 // 平滑化した基準高さ(+川)をノード(CELL_XZ間隔)ごとに作る。戻り値は (NN x NN) の配列
 const NN=16/CELL_XZ+3;
 function nodeParams(X0,Z0){const BS=BIOME_SMOOTH,NB=NN+2*BS,raw=[];
- for(let j=0;j<NB;j++)for(let i=0;i<NB;i++){const w=biomeW(climate(X0+(i-1-BS)*CELL_XZ,Z0+(j-1-BS)*CELL_XZ));let b=0,v=0;for(let k=0;k<4;k++){b+=w[k]*BIOMES[k].base;v+=w[k]*BIOMES[k].var}raw[j*NB+i]=[b,v,w[3]]}
+ for(let j=0;j<NB;j++)for(let i=0;i<NB;i++){const w=biomeW(climate(X0+(i-1-BS)*CELL_XZ,Z0+(j-1-BS)*CELL_XZ));let b=0,v=0;for(let k=0;k<7;k++){b+=w[k]*BIOMES[k].base;v+=w[k]*BIOMES[k].var}raw[j*NB+i]=[b,v,w[3]+w[4],w[4],w[5]+w[6]]}
  const out=[];
- for(let j=0;j<NN;j++)for(let i=0;i<NN;i++){let sb=0,sv=0,sh=0,sw=0;
-  for(let dj=-BS;dj<=BS;dj++)for(let di=-BS;di<=BS;di++){const q=raw[(j+BS+dj)*NB+(i+BS+di)],wt=1/Math.sqrt(di*di+dj*dj+.2);sb+=q[0]*wt;sv+=q[1]*wt;sh+=q[2]*wt;sw+=wt}
+ for(let j=0;j<NN;j++)for(let i=0;i<NN;i++){let sb=0,sv=0,sh=0,sw=0,sq=0,so=0;
+  for(let dj=-BS;dj<=BS;dj++)for(let di=-BS;di<=BS;di++){const q=raw[(j+BS+dj)*NB+(i+BS+di)],wt=1/Math.sqrt(di*di+dj*dj+.2);sb+=q[0]*wt;sv+=q[1]*wt;sh+=q[2]*wt;sq+=q[3]*wt;so+=q[4]*wt;sw+=wt}
   let b=sb/sw,v=sv/sw;const hw=sh/sw,X=X0+(i-1)*CELL_XZ,Z=Z0+(j-1)*CELL_XZ,
    rn=vn(X/RIVER.scale,Z/RIVER.scale,400)*.75+vn(X/(RIVER.scale*.4),Z/(RIVER.scale*.4),401)*.25,
-   rw=ss(RIVER.fade,RIVER.width,Math.abs(rn-.5))*(1-hw*RIVER.hillsReduce);
-  b+=(RIVER.floor-b)*rw;v*=1-rw*.8;out[j*NN+i]={b,v,hw}}
+   rw=ss(RIVER.fade,RIVER.width,Math.abs(rn-.5))*(1-hw*RIVER.hillsReduce)*(1-so/sw);
+  b+=(RIVER.floor-b)*rw;v*=1-rw*.8;out[j*NN+i]={b,v,hw,sp:sq/sw}}
  return out}
 // 密度 = (基準高さ - Y) + 3Dノイズ。正なら固体
-function dens(X,Y,Z,b,v,hw){
+function dens(X,Y,Z,b,v,hw,sp){
  const m=(vn3(X/TER.mxz,Y/TER.my1,Z/TER.mxz,1)+.5*vn3(X/(TER.mxz*.45),Y/TER.my2,Z/(TER.mxz*.45),2)+.25*vn3(X/(TER.mxz*.2),Y/TER.my3,Z/(TER.mxz*.2),3))/1.75*2-1,
   o=(vn3(X/TER.oxz,Y/TER.oy,Z/TER.oxz,4)-.5)*2;
- return(b-Y)+m*v*TER.gain+o*TER.overhang*hw}
+ let t=(b-Y)+m*v*TER.gain+o*TER.overhang*hw;
+ if(sp>.01){const rg=1-Math.abs(vn3(X/SPIRE.xz,Y/SPIRE.y,Z/SPIRE.xz,6)*2-1),o2=(vn3(X/16,Y/9,Z/16,7)-.5)*2;t+=Math.pow(rg,SPIRE.pow)*SPIRE.amp*sp+o2*SPIRE.overhang*sp}
+ return t}
 // 表層ブロック: [最上面, その下, 深さ, さらに下(砂岩)]
 function surfaceOf(wx,wz,ty,bio,sl){const gn=vn(wx/6,wz/6,81),sn=vn(wx/12,wz/12,82);
+ if(bio>=5&&ty<SEA){if(ty>SEA-14)return sn>.25?[4,4,3]:[10,10,3];return gn>.5?[10,10,3]:[2,2,3]}   // 海底: 浅瀬は砂、深場は砂利と土
  if(ty<SEA){if(bio==2||sn>.5)return[4,4,3];if(gn>.55)return[10,10,3];return[2,2,3]}
  if(ty<=SEA+1){if(bio==2)return[4,4,3];if(gn>.6)return[10,10,3];return[4,4,3]}
  if(bio==2)return[4,4,3,11];
+ if(bio==4){if(ty>=SPIRE.snowY)return[15,2,2];if(sl>=SPIRE.stoneSlope||ty>=SPIRE.stoneY)return[3,3,0];if(sl>=SPIRE.dirtSlope)return[2,2,3];if(gn>HILLS.gravel)return[10,10,2];return[1,2,3]}
  if(bio==3){if(sl>=HILLS.slopeStone||ty>=HILLS.stoneY)return[3,3,0];if(gn>HILLS.gravel)return[10,10,2];return[1,2,3]}
  return[1,2,3]}
+function streamAt(wx,wz){const n=vn(wx/STREAM.scale,wz/STREAM.scale,600)*.7+vn(wx/(STREAM.scale*.4),wz/(STREAM.scale*.4),601)*.3;return Math.abs(n-.5)<STREAM.width}
 function mulberry(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 // 細いワーム洞窟(周囲のチャンクで生まれたワームを毎回同じ乱数で再現するので境界でも途切れない)
 function carveCaves(d,cx,cz,top){const X0=cx*16,Z0=cz*16;
@@ -211,7 +227,7 @@ function carveCaves(d,cx,cz,top){const X0=cx*16,Z0=cz*16;
 function gen(cx,cz){
  const d=new Uint8Array(16*CH*16),c={x:cx,z:cz,d,maxY:0,m:null},X0=cx*16,Z0=cz*16,KY=CH/CELL_Y+1,prm=nodeParams(X0,Z0),nd=new Float32Array(NN*NN*KY);
  const M=CELL_XZ,EW=16+2*M;                      // 拡張領域(木が隣のチャンクにはみ出す分まで同じ地形を計算)
- for(let j=0;j<NN;j++)for(let i=0;i<NN;i++){const p=prm[j*NN+i],X=X0+(i-1)*CELL_XZ,Z=Z0+(j-1)*CELL_XZ;for(let k=0;k<KY;k++)nd[(j*NN+i)*KY+k]=dens(X,k*CELL_Y,Z,p.b,p.v,p.hw)}
+ for(let j=0;j<NN;j++)for(let i=0;i<NN;i++){const p=prm[j*NN+i],X=X0+(i-1)*CELL_XZ,Z=Z0+(j-1)*CELL_XZ;for(let k=0;k<KY;k++)nd[(j*NN+i)*KY+k]=dens(X,k*CELL_Y,Z,p.b,p.v,p.hw,p.sp)}
  const prof=new Float32Array(KY);
  const colProf=(lx,lz)=>{const ci=Math.floor(lx/CELL_XZ)+1,cj=Math.floor(lz/CELL_XZ)+1,fx=(lx-(ci-1)*CELL_XZ)/CELL_XZ,fz=(lz-(cj-1)*CELL_XZ)/CELL_XZ,a=(cj*NN+ci)*KY,b=a+KY,c2=((cj+1)*NN+ci)*KY,d2=c2+KY;
   for(let k=0;k<KY;k++)prof[k]=(nd[a+k]*(1-fx)+nd[b+k]*fx)*(1-fz)+(nd[c2+k]*(1-fx)+nd[d2+k]*fx)*fz};
@@ -231,18 +247,19 @@ function gen(cx,cz){
   for(let k=1;k<=sf[2];k++){const yy=ty-k,ii=x+16*(z+16*yy);if(yy<1||!d[ii])break;d[ii]=sf[1]}
   if(sf[3])for(let k=sf[2]+1;k<=sf[2]+4;k++){const yy=ty-k,ii=x+16*(z+16*yy);if(yy<1||!d[ii])break;d[ii]=sf[3]}
   for(let y=SEA;y>BEDROCK_Y;y--){const ii=x+16*(z+16*y);if(d[ii]==0)d[ii]=9;else break}
+  if(STREAM.enabled&&bioE[e]>=3&&ty>SEA+3&&ty<SPIRE.snowY&&streamAt(X0+x,Z0+z))d[x+16*(z+16*ty)]=9;
   d[x+16*z]=14}
  c.maxY=maxY;
  const set=(x,y,z,id,air)=>{if(x<0||x>15||z<0||z>15||y<0||y>=CH)return;const i=x+16*(z+16*y);if(!air||!d[i]){d[i]=id;if(y>c.maxY)c.maxY=y}};
  for(let tz=-2;tz<18;tz++)for(let tx=-2;tx<18;tx++){const e=(tz+M)*EW+tx+M,bio=bioE[e],ty=topE[e];
-  if(bio>1||ty<=SEA+1||ty>=TREES.maxY)continue;
-  const wx=X0+tx,wz=Z0+tz;if(hash(wx,WORLD_SEED+31,wz)>=(bio==1?TREES.forest:TREES.plains))continue;
+  if((bio>1&&bio!=6)||ty<=SEA+1||ty>=TREES.maxY)continue;
+  const wx=X0+tx,wz=Z0+tz;if(hash(wx,WORLD_SEED+31,wz)>=(bio==1?TREES.forest:bio==6?TREES.island:TREES.plains))continue;
   const birch=bio==1&&hash(wx,WORLD_SEED+33,wz)<TREES.birchRatio,top2=ty+(birch?5:4)+Math.floor(hash(wx,WORLD_SEED+32,wz)*3),LF=birch?13:6,LG=birch?12:5;
   for(let dy=-2;dy<=1;dy++){const r=dy<0?2:1;for(let dz=-r;dz<=r;dz++)for(let dx=-r;dx<=r;dx++){if(Math.abs(dx)==r&&Math.abs(dz)==r&&(dy>=0||hash(wx+dx,dy,wz+dz)<.5))continue;set(tx+dx,top2+dy,tz+dz,LF,true)}}
   for(let y=ty+1;y<=top2;y++)set(tx,y,tz,LG)}
  chunks.set(ck(cx,cz),c);return c}
 // バイオーム色(乗算)。チャンクの頂点ごとに作る
-function mixT(w,tb){let r=0,g2=0,b2=0;for(let k=0;k<4;k++){r+=w[k]*tb[k][0];g2+=w[k]*tb[k][1];b2+=w[k]*tb[k][2]}const dl=TINT.desertDull*w[2],av=(r+g2+b2)/3;return[r+(av-r)*dl,g2+(av-g2)*dl,b2+(av-b2)*dl]}
+function mixT(w,tb){let r=0,g2=0,b2=0;for(let k=0;k<7;k++){r+=w[k]*tb[k][0];g2+=w[k]*tb[k][1];b2+=w[k]*tb[k][2]}const dl=TINT.desertDull*w[2],av=(r+g2+b2)/3;return[r+(av-r)*dl,g2+(av-g2)*dl,b2+(av-b2)*dl]}
 function tintGrids(cx,cz){const G=new Float32Array(867),L=new Float32Array(867),Bk=new Float32Array(867);
  for(let j=0;j<17;j++)for(let i=0;i<17;i++){const w=biomeW(climate(cx*16+i,cz*16+j)),a=mixT(w,TINT.grass),l=mixT(w,TINT.leaf),q=(j*17+i)*3;
   G[q]=a[0];G[q+1]=a[1];G[q+2]=a[2];L[q]=l[0];L[q+1]=l[1];L[q+2]=l[2];Bk[q]=l[0]*TINT.birch[0];Bk[q+1]=l[1]*TINT.birch[1];Bk[q+2]=l[2]*TINT.birch[2]}
@@ -265,19 +282,19 @@ function build(c){
    const nb=g(wx+f.n[0],y+f.n[1],wz+f.n[2]);
    if(id==9?nb!=0:!(nb==0||nb==9||(LEAF(nb)&&!LEAF(id))))continue;
    const O=id==9?W:A,
-    emit=(tl,tg,off)=>{const u0=(tl+.002)/N,u1=(tl+.998)/N,b=O.P.length/3,a=[];
+    emit=(tl,tg,off)=>{const u0=id==9?0:(tl+.002)/N,u1=id==9?1:(tl+.998)/N,b=O.P.length/3,a=[];
      f.v.forEach((v,i)=>{let l=3;
       if(id!=9){const q=[wx+f.n[0],y+f.n[1],wz+f.n[2]],t1=(f.k+1)%3,t2=(f.k+2)%3,e1=v[t1]*2-1,e2=v[t2]*2-1;
        const s=(da,db)=>{const r=[q[0],q[1],q[2]];r[t1]+=da*e1;r[t2]+=db*e2;const o=g(r[0],r[1],r[2]);return o&&o!=9?1:0};
        const s1=s(1,0),s2=s(0,1),s3=s(1,1);l=s1&&s2?0:3-s1-s2-s3}
       const br=f.s*[.45,.65,.82,1][l];a.push(l);let cr=br,cg=br,cb=br;
       if(tg){const q=((z+v[2])*17+(x+v[0]))*3;cr*=tg[q];cg*=tg[q+1];cb*=tg[q+2]}
-      O.P.push(ox+x+v[0]+f.n[0]*off,y+v[1]-(id==9&&v[1]?.12:0)+f.n[1]*off,oz+z+v[2]+f.n[2]*off);O.U.push(i==0||i==3?u0:u1,i<2?0:1);O.C.push(cr,cg,cb);O.N.push(f.n[0],f.n[1],f.n[2])});
+      O.P.push(ox+x+v[0]+f.n[0]*off,y+(id==9&&v[1]?wh(wx+v[0],y,wz+v[2]):v[1])+f.n[1]*off,oz+z+v[2]+f.n[2]*off);O.U.push(i==0||i==3?u0:u1,i<2?0:1);O.C.push(cr,cg,cb);O.N.push(f.n[0],f.n[1],f.n[2])});
      a[0]+a[2]>a[1]+a[3]?O.I.push(b,b+1,b+2,b,b+2,b+3):O.I.push(b+1,b+2,b+3,b+1,b+3,b)};
    if(id==1&&f.t==2){emit(16,null,0);emit(17,TG.g,.004)}
    else emit(B[id][f.t],id==1&&f.t==0?TG.g:id==6?TG.l:id==13?TG.b:null,0)}}
  c.m=[mkMesh(A,matO,0),mkMesh(W,matW,1)].filter(Boolean)}
-function setBlock(x,y,z,id){const c=chunks.get(ck(x>>4,z>>4));c.d[(x&15)+16*((z&15)+16*y)]=id;c.edited=true;if(y>c.maxY)c.maxY=y;build(c);
+function setBlock(x,y,z,id){const c=chunks.get(ck(x>>4,z>>4));c.d[(x&15)+16*((z&15)+16*y)]=id;c.edited=true;if(c.wl)c.wl[(x&15)+16*((z&15)+16*y)]=0;if(y>c.maxY)c.maxY=y;build(c);waterWake(x,y,z);
  const lx=x&15,lz=z&15;[[lx==0,-1,0],[lx==15,1,0],[lz==0,0,-1],[lz==15,0,1]].forEach(([e,dx,dz])=>{if(e){const n=chunks.get(ck(c.x+dx,c.z+dz));if(n&&n.m)build(n)}})}
 function ray(o,dir,max){let x=Math.floor(o.x),y=Math.floor(o.y),z=Math.floor(o.z);const sx=Math.sign(dir.x),sy=Math.sign(dir.y),sz=Math.sign(dir.z),
  dx=dir.x?1/Math.abs(dir.x):Infinity,dy=dir.y?1/Math.abs(dir.y):Infinity,dz=dir.z?1/Math.abs(dir.z):Infinity;
@@ -332,7 +349,7 @@ function step(dt){
  const a=fly?1-Math.exp(-dt*8):ground?1-Math.exp(-dt*14):1-Math.exp(-dt*3);
  P.vx+=(wx*sp-P.vx)*a;P.vz+=(wz*sp-P.vz)*a;
  if(fly)P.vy+=(((ky.Space?1:0)-(ky.ShiftLeft?1:0))*9-P.vy)*(1-Math.exp(-dt*8));
- else if(inW){P.vy=Math.max(P.vy-8*dt,-3);if(ky.Space)P.vy=Math.min(P.vy+30*dt,3.5)}
+ else if(inW){P.vy=Math.max(P.vy-5*dt,-1.6);if(ky.Space)P.vy=Math.min(P.vy+22*dt,3.2)}
  else{P.vy=Math.max(P.vy-28*dt,-50);if(ky.Space&&ground)P.vy=8.4}
  const n=Math.ceil(dt/.016),h=dt/n;ground=false;
  for(let i=0;i<n;i++){
@@ -349,7 +366,7 @@ function frame(now){requestAnimationFrame(frame);const dt=Math.min(.05,(now-last
  inW=g(Math.floor(P.x),Math.floor(P.y+.9),Math.floor(P.z))==9;const under=g(Math.floor(P.x),Math.floor(P.y+1.62),Math.floor(P.z))==9;uw.style.display=under?'block':'none';
  if(eternalDay&&!inTitle)clock=90;else clock+=dt;const ang=(clock/360)*6.2832,sh=Math.sin(ang),k=Math.max(0,Math.min(1,sh*3+.5)),br=.2+.8*k;
  sk.copy(nightC).lerp(dayC,k);if(under)sk.set(0x103a90).multiplyScalar(br);scene.background=inTitle?gradTex:sk;scene.fog.color.copy(inTitle?fogOr:sk);scene.fog.near=under?1:30;scene.fog.far=under?18:R*16-10;
- matO.color.setScalar(br);matW.color.setScalar(br);if(inTitle){matO.color.setRGB(1,.8,.65);matW.color.setRGB(1,.8,.65)}updParts(dt,br);updHand(dt,br);updShadow(ang,sh,k,br);updMobs(dt,br,sh);updSound(dt);cloudM.color.setScalar(br);cloudM.opacity=.4+.45*k;stars.material.opacity=1-k;
+ matO.color.setScalar(br);matW.color.setScalar(br);if(inTitle){matO.color.setRGB(1,.8,.65);matW.color.setRGB(1,.8,.65)}updParts(dt,br);updHand(dt,br);updShadow(ang,sh,k,br);updMobs(dt,br,sh);updSound(dt);updWater(dt);cloudM.color.setScalar(br);cloudM.opacity=.4+.45*k;stars.material.opacity=1-k;
  sky.position.copy(cam.position);sky.rotation.z=ang;stars.position.copy(cam.position);stars.rotation.z=ang;
  clouds.position.x=cam.position.x;clouds.position.z=cam.position.z;ct.offset.set(cam.position.x*4/3000+clock*.0004,-cam.position.z*4/3000);
  // chunk streaming
@@ -432,7 +449,7 @@ function toggleShadow(){shadowOn=!shadowOn;renderer.shadowMap.enabled=shadowOn;s
 bShadow.onclick=toggleShadow;
 // ---- inventory (survival-style) ----
 const inv=document.getElementById('inv'),inm=document.getElementById('in'),pal=document.getElementById('pal');
-const NAMES={1:'草ブロック',2:'土',3:'石',4:'砂',5:'原木',6:'葉ブロック',7:'板材',8:'丸石',10:'砂利',11:'砂岩',12:'シラカバの原木',13:'シラカバの葉',14:'岩盤'};
+const NAMES={1:'草ブロック',2:'土',3:'石',4:'砂',5:'原木',6:'葉ブロック',7:'板材',8:'丸石',10:'砂利',11:'砂岩',12:'シラカバの原木',13:'シラカバの葉',14:'岩盤',15:'雪',9:'水(水源)'};
 const INV=new Array(36).fill(null),CR=[null,null,null,null],OFF=[null],SL=[];let cursor=null;
 for(let i=0;i<9;i++)if(hot[i])INV[i]={id:hot[i],n:64};
 const curEl=document.createElement('canvas');curEl.width=curEl.height=44;curEl.style.cssText='position:fixed;pointer-events:none;z-index:9;display:none;width:44px;height:44px';document.body.appendChild(curEl);
@@ -477,7 +494,7 @@ for(let i=0;i<4;i++)mkSlot(document.getElementById('cg'),()=>CR[i],v=>{CR[i]=v})
 mkSlot(document.getElementById('co'),()=>recipe(),()=>{},{out:1});
 for(let i=9;i<36;i++)mkSlot(document.getElementById('imain'),()=>INV[i],v=>{INV[i]=v},{idx:i});
 for(let i=0;i<9;i++)mkSlot(document.getElementById('ihot'),()=>INV[i],v=>{INV[i]=v},{idx:i,hb:1});
-for(let id=1;id<=13;id++){const c=document.createElement('canvas');c.width=c.height=44;c.className='sl';drawSlot(c,{id,n:1});
+for(const id of [1,2,3,4,5,6,7,8,9,10,11,12,13,15]){const c=document.createElement('canvas');c.width=c.height=44;c.className='sl';drawSlot(c,{id,n:1});
  c.onmouseenter=()=>inm.textContent=NAMES[id]+'(クリエイティブ)';c.onmousedown=e=>{e.preventDefault();cursor=cursor?null:{id,n:64};refreshAll()};pal.appendChild(c)}
 function palShow(){pal.style.display=creative?'grid':'none'}palShow();
 document.getElementById('rbook').onclick=()=>{inm.textContent='レシピ: 原木1個 → 板材4個(作成枠に原木を置く)'};
@@ -599,7 +616,7 @@ function AC(){if(!actx){const A=window.AudioContext||window.webkitAudioContext;i
  if(actx.state=='suspended')actx.resume();return actx}
 function nz(dur,f0,f1,q,g,type='bandpass',dl=0){const a=AC();if(!a)return;const t=a.currentTime+dl,s=a.createBufferSource(),f=a.createBiquadFilter(),gn=a.createGain();s.buffer=noiseBuf;f.type=type;f.Q.value=q;f.frequency.setValueAtTime(f0,t);f.frequency.exponentialRampToValueAtTime(Math.max(20,f1),t+dur);gn.gain.setValueAtTime(g,t);gn.gain.exponentialRampToValueAtTime(.001,t+dur);s.connect(f);f.connect(gn);gn.connect(master);s.start(t,Math.random()*.5);s.stop(t+dur+.02)}
 function tn(f0,f1,dur,type,g,dl=0,lp=0){const a=AC();if(!a)return;const t=a.currentTime+dl,o=a.createOscillator(),gn=a.createGain();o.type=type;o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(Math.max(20,f1),t+dur);gn.gain.setValueAtTime(0,t);gn.gain.linearRampToValueAtTime(g,t+.01);gn.gain.exponentialRampToValueAtTime(.001,t+dur);let n=o;if(lp){const f=a.createBiquadFilter();f.type='lowpass';f.frequency.value=lp;o.connect(f);n=f}n.connect(gn);gn.connect(master);o.start(t);o.stop(t+dur+.02)}
-const SG={1:'g',2:'g',3:'s',4:'n',5:'w',6:'l',7:'w',8:'s',10:'n',11:'s',12:'w',13:'l',14:'s'};
+const SG={1:'g',2:'g',3:'s',4:'n',5:'w',6:'l',7:'w',8:'s',10:'n',11:'s',12:'w',13:'l',14:'s',15:'n'};
 function blockSnd(id,k,m=1){const gp=SG[id];if(!gp)return;const v=(k=='break'?1:k=='place'?.75:.35)*m,d=k=='step'?.7:1;
  if(gp=='s'){nz(.14*d,2200,500,1.5,.55*v);tn(150,70,.1*d,'triangle',.25*v)}
  else if(gp=='g')nz(.14*d,700,250,.8,.8*v,'lowpass');
@@ -633,5 +650,49 @@ function updSound(dt){if(!act()||!actx)return;const sp=Math.hypot(P.vx,P.vz);
  if(ground&&!fly&&!inW&&sp>1){stepD+=sp*dt;if(stepD>2.1){stepD=0;blockSnd(under(),'step')}}
  if(inW&&!pInW)splash();pInW=inW;
  if(musicOn){musT-=dt;if(musT<=0){musT=9+Math.random()*14;phrase()}}}
+// ===== 水の流れ(レベル8=水源 / 7〜1=流水 / 落下水=7+16) =====
+const D4=[[1,0],[-1,0],[0,1],[0,-1]];
+let wNext=new Set(),wAcc=0;const wDirty=new Set();
+const wkey=(x,y,z)=>(y*4194304+(z+2097152))*4194304+(x+2097152);
+function wsched(x,y,z){if(y>=0&&y<CH)wNext.add(wkey(x,y,z))}
+function waterWake(x,y,z){wsched(x,y,z);wsched(x+1,y,z);wsched(x-1,y,z);wsched(x,y+1,z);wsched(x,y-1,z);wsched(x,y,z+1);wsched(x,y,z-1)}
+function wcell(x,y,z){return chunks.get(ck(x>>4,z>>4))||gen(x>>4,z>>4)}
+function wState(x,y,z){if(y<0||y>=CH)return 0;const c=wcell(x,y,z),i=(x&15)+16*((z&15)+16*y);if(c.d[i]!=9)return 0;const v=c.wl?c.wl[i]:0;return v==0?8:v}
+function wLevel(x,y,z){const s=wState(x,y,z);return s==0?0:s==8?8:(s&15)}
+function wMark(x,z){const cx=x>>4,cz=z>>4,lx=x&15,lz=z&15,add=(a,b)=>{const c=chunks.get(ck(a,b));if(c)wDirty.add(c)};add(cx,cz);
+ const dx=lx==0?-1:lx==15?1:0,dz=lz==0?-1:lz==15?1:0;if(dx)add(cx+dx,cz);if(dz)add(cx,cz+dz);if(dx&&dz)add(cx+dx,cz+dz)}
+function wSet(x,y,z,st){const c=wcell(x,y,z),i=(x&15)+16*((z&15)+16*y);
+ if(st==0){c.d[i]=0;if(c.wl)c.wl[i]=0}
+ else{c.d[i]=9;if(st==8){if(c.wl)c.wl[i]=0}else{if(!c.wl)c.wl=new Uint8Array(16*CH*16);c.wl[i]=st}if(y>c.maxY)c.maxY=y}
+ c.edited=true;wMark(x,z);waterWake(x,y,z)}
+// 1マスぶんの更新: 上に水→落下水 / 横の水源・流水からレベル-1 / 2つ以上の水源に隣接→水源化 / 供給なし→消える
+function wUpdate(x,y,z){const b=g(x,y,z);if(b!=0&&b!=9)return;const cur=b==9?wState(x,y,z):0;if(cur==8)return;
+ let want=0;
+ if(g(x,y+1,z)==9)want=23;
+ else{let best=0,src=0;
+  for(const [dx,dz] of D4){const nx=x+dx,nz=z+dz;if(g(nx,y,nz)!=9)continue;const L=wLevel(nx,y,nz);if(L<2)continue;
+   const bb=g(nx,y-1,nz);if(bb==0||(bb==9&&wState(nx,y-1,nz)!=8))continue;   // 真下が空気/流水なら、そのマスは横に広がらず下へ落ちる
+   if(L-1>best)best=L-1;if(L==8)src++}
+  want=best;
+  if(want>0&&src>=2){const bb=g(x,y-1,z);if(bb!=0&&(bb!=9||wState(x,y-1,z)==8))want=8}}
+ if(want!=cur)wSet(x,y,z,want)}
+function waterTick(){const cur=wNext;wNext=new Set();let n=0;
+ for(const k of cur){if(n++>=WATER.maxCells){wNext.add(k);continue}
+  const x=k%4194304-2097152,t=Math.floor(k/4194304),z=t%4194304-2097152,y=Math.floor(t/4194304);wUpdate(x,y,z)}}
+// 水面の高さ: 周囲4マスの水位を平均して頂点の高さにする(水源=.88、水位に比例して階段状に低くなり、なめらかにつながる)
+function wh(cx,y,cz){let hs=0,ws=0;
+ for(let i=-1;i<=0;i++)for(let j=-1;j<=0;j++){const nx=cx+i,nz=cz+j,b=g(nx,y,nz);
+  if(b==9){if(g(nx,y+1,nz)==9)return 1;const L=wLevel(nx,y,nz),w=L==8?10:1;hs+=(L==8?.88:L/8*.88)*w;ws+=w}else if(b==0)ws+=1}
+ return ws?hs/ws:.88}
+// プレイヤー: 水の流れる向き(水位の低い方)へ押し流す。落下水では下へも引く
+function waterPush(dt){if(!inW)return;const x=Math.floor(P.x),y=Math.floor(P.y+.4),z=Math.floor(P.z);if(g(x,y,z)!=9)return;
+ const L=wLevel(x,y,z);let fx=0,fz=0;
+ for(const [dx,dz] of D4){const b=g(x+dx,y,z+dz);let Ln;if(b==9)Ln=wLevel(x+dx,y,z+dz);else if(b==0)Ln=0;else continue;const df=L-Ln;if(df>0){fx+=dx*df;fz+=dz*df}}
+ const m=Math.hypot(fx,fz);if(m>0){P.vx+=fx/m*WATER.push*dt;P.vz+=fz/m*WATER.push*dt}
+ if(wState(x,y,z)>16)P.vy-=WATER.fall*dt}
+function updWater(dt){
+ waterTex.offset.x=(waterTex.offset.x+dt*WATER.scroll[0])%1;waterTex.offset.y=(waterTex.offset.y+dt*WATER.scroll[1])%1;   // 水面テクスチャをゆっくり流す
+ if(act()){wAcc+=dt;if(wAcc>=WATER.tick){wAcc=0;waterTick()}waterPush(dt)}
+ if(wDirty.size){const t0=performance.now();for(const c of wDirty){wDirty.delete(c);if(c.m)build(c);if(performance.now()-t0>8)break}}}
 requestAnimationFrame(frame);
 </script></body></html>
